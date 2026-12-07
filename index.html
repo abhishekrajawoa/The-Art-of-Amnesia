@@ -247,6 +247,8 @@ const Q=[
   opts:['Under 30 min','30–45 min','45–60 min','Over an hour','Not sure yet']},
  {id:'else',type:'text',title:'Anything we didn’t ask?',lede:'Anything about the music, the room or the audience that would help us shape the space.'}
 ];
+// Google Apps Script web app that writes answers into the organiser tracker (Practitioners tab).
+const SHEET_URL='https://script.google.com/macros/s/AKfycbz_7ZbKQTo9c4dTO8j-TfR2HnyxC6NU4s0SXw4Lv-lX9lk3cM6Wb_FeYt7PDBGyDGYlWw/exec';
 const KEY='aoa-music-answers-v1';
 let A={},i=1;
 try{A=JSON.parse(localStorage.getItem(KEY)||'{}')||{}}catch(e){A={}}
@@ -308,13 +310,30 @@ function plain(){
 function summary(){
   const txt=plain();
   stage.innerHTML=`<div class="card"><h2 tabindex="-1">Thank you. Here’s what you said.</h2>
-  <p class="lede">Check it over, then send it to us. You can go back and change anything.</p>
+  <p class="lede">Check it over, then submit. You can go back and change anything, and submitting again updates your answers.</p>
   <div class="sum">${Q.map(q=>{const s=answerText(q);return `<div><p class="q">${esc(q.title)}</p><p class="a${s?'':' none'}">${s?esc(s):'Skipped'}</p></div>`}).join('')}</div>
-  <div class="row"><a class="btn" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Send on WhatsApp</a><button class="btn ghost" id="copy">Copy answers</button><button class="btn ghost" id="back">← Edit</button><button class="skip" id="restart">Start over</button></div>
-  <p class="note" id="msg">WhatsApp opens with your answers ready; choose the 11°N group to send them.</p></div>`;
+  <div class="row"><button class="btn" id="submit">Submit answers</button><a class="btn ghost" href="https://wa.me/?text=${encodeURIComponent(txt)}" target="_blank" rel="noopener">Send on WhatsApp</a><button class="btn ghost" id="copy">Copy answers</button><button class="btn ghost" id="back">← Edit</button><button class="skip" id="restart">Start over</button></div>
+  <p class="note" id="msg" aria-live="polite">Submit sends your answers straight to the organisers.</p></div>`;
+  document.getElementById('submit').addEventListener('click',e=>submitAnswers(e.currentTarget));
   document.getElementById('copy').addEventListener('click',async()=>{const m=document.getElementById('msg');try{await navigator.clipboard.writeText(txt);m.textContent='Copied. Paste it into the group chat or an email.'}catch(e){m.textContent='Couldn’t copy automatically. Select the answers above and copy them.'}});
   document.getElementById('back').addEventListener('click',()=>go(-1));
   document.getElementById('restart').addEventListener('click',e=>restart(e.currentTarget));
+}
+function whoName(){const a=A.who||{};return ((a.t||'').trim()||a.v||'').trim()}
+async function submitAnswers(b){
+  const m=document.getElementById('msg'),name=whoName();
+  if(!name){m.textContent='Add your name first: go back to the first question.';return}
+  b.disabled=true;b.textContent='Sending…';m.textContent='';
+  try{
+    const r=await fetch(SHEET_URL,{method:'POST',headers:{'Content-Type':'text/plain;charset=utf-8'},
+      body:JSON.stringify({name,answers:Q.slice(1).map(q=>({q:q.title,a:answerText(q)||''}))})});
+    const j=await r.json();
+    if(!j.ok)throw new Error(j.error||'not saved');
+    b.textContent='Submitted ✓';m.textContent=`Thank you, ${name}. Your answers are with the organisers.`;gust(10);
+  }catch(err){
+    b.disabled=false;b.textContent='Try again';
+    m.textContent='That didn’t go through. Check your connection and try again, or use WhatsApp instead.';
+  }
 }
 function restart(b){
   if(b.dataset.armed){A={};save();i=1;delete b.dataset.armed;b.textContent='Start over';gust(10);render();scrollTo({top:0});stage.querySelector('h2')?.focus({preventScroll:true});return}
